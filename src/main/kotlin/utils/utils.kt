@@ -1,17 +1,27 @@
 package utils
 
-import kotlin.random.Random
+import com.sun.net.httpserver.HttpExchange
+import enums.HttpStatusCode
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 
-fun <T> List<T>.randomize(): List<T> {
-    val mutableList = this.toMutableList()
-
-    for(i in mutableList.size - 1 downTo 1) {
-        val rIdx = Random.nextInt(i + 1)
-        val temp = mutableList[i]
-        mutableList[i] = mutableList[rIdx]
-        mutableList[rIdx] = temp
+inline fun <reified T> List<T>.toJSON(): JsonElement {
+    return runCatching {
+        Json.encodeToJsonElement(this)
+    }.getOrElse { err ->
+        when (err) {
+            is SerializationException -> Json.encodeToJsonElement("There was not possible to encode the list to JSON.")
+            else -> Json.encodeToJsonElement("Unexpected error: ${err.message}")
+        }
     }
-
-    return mutableList.shuffled()
 }
 
+fun <T> sendResponse(exchange: HttpExchange, statusCode: HttpStatusCode, body: T) {
+    val encodedBody = body.toString().toByteArray()
+    exchange.sendResponseHeaders(statusCode.code, encodedBody.size.toLong())
+    exchange.responseBody.use { outputStream ->
+        outputStream.write(encodedBody)
+    }
+}

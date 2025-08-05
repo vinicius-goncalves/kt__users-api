@@ -2,57 +2,69 @@ package handlers
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpHandler
-import kotlinx.serialization.json.Json
 import enums.HttpStatusCode
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
+import models.User
 import objects.Users
-import java.io.OutputStream
+import utils.sendResponse
+import utils.toJSON
 
 class UsersHandler : HttpHandler {
+
+    private fun handleGetAllUsers(exchange: HttpExchange) {
+        runCatching {
+            val users: List<User> = Users.getAll()
+            sendResponse(exchange, HttpStatusCode.OK, users.toJSON())
+        }.onFailure {
+            sendResponse(exchange, HttpStatusCode.INTERNAL_SERVER_ERROR, buildJsonObject {
+                put("message", "There was an error when loading users. Try again.")
+                put("error_code", HttpStatusCode.INTERNAL_SERVER_ERROR.code)
+            })
+        }
+    }
+
+    private fun handleUsersEndpoint(exchange: HttpExchange) {
+        when (exchange.requestMethod) {
+            "GET" -> handleGetAllUsers(exchange)
+            else -> exchange.sendResponseHeaders(HttpStatusCode.METHOD_NOT_ALLOWED.code, -1)
+        }
+    }
+
+    private fun handleFindUserById(exchange: HttpExchange, path: String) {
+        if(exchange.requestMethod != "GET") {
+            return sendResponse(exchange, HttpStatusCode.METHOD_NOT_ALLOWED, buildJsonObject {
+                put("message", "Method not allowed")
+                put("error_code", HttpStatusCode.METHOD_NOT_ALLOWED.code)
+            })
+        }
+
+        runCatching {
+            val users: List<User> = Users.getAll()
+            val id = path.split("/").lastOrNull()?.toInt() ?: 1
+            val userFound = users.find { it.id == id }
+
+            if(userFound == null) {
+                sendResponse(exchange, HttpStatusCode.NOT_FOUND, buildJsonObject {
+                    put("message", "User not found")
+                    put("error_code", HttpStatusCode.NOT_FOUND.code)
+                })
+            } else {
+                sendResponse(exchange, HttpStatusCode.OK, Json.encodeToJsonElement(userFound))
+            }
+        }
+    }
+
     override fun handle(exchange: HttpExchange) {
         val path = exchange.requestURI.path
-        val method = exchange.requestMethod
-        val headers = exchange.responseHeaders
-        val resBody: OutputStream = exchange.responseBody
 
-        when(path) {
-            "/users" -> {
-                when (method) {
-                    "GET" -> {
-                        try {
-                            val users = Users.getAll()
-                            val usersToJson = Json.parseToJsonElement(users.toString())
-                            val response  = usersToJson.toString().toByteArray()
+        exchange.responseHeaders.apply {
+            set("Content-Type", "application/json")
+            set("Access-Control-Allow-Origin", "*")
+        }
 
-                            headers.set("Access-Control-Allow-Origin", "*")
-                            headers.set("Content-Type", "application/json")
-
-                            exchange.sendResponseHeaders(200, response.size.toLong())
-                            resBody.use { outputStream ->
-                                outputStream.write(response)
-                            }
-                        } catch(err: Exception) {
-                            headers.set("Access-Control-Allow-Origin", "*")
-                            headers.set("Content-Type", "application/json")
-                            exchange.sendResponseHeaders(HttpStatusCode.INTERNAL_SERVER_ERROR.code, 0)
-
-                            resBody.use { outputStream ->
-
-                                val res = buildJsonObject {
-                                    put("message", "There was an error when retrieving users")
-                                }
-
-                                outputStream.write(res.toString().toByteArray())
-                            }
-                        }
-                    }
-
-                    else -> exchange.sendResponseHeaders(HttpStatusCode.METHOD_NOT_ALLOWED.code, -1)
-                }
-            }
-
+        when {
+            path == "/users" -> handleUsersEndpoint(exchange)
+            path.startsWith("/users/") -> handleFindUserById(exchange, path)
             else -> exchange.sendResponseHeaders(HttpStatusCode.NOT_FOUND.code, -1)
         }
     }

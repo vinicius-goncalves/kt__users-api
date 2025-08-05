@@ -8,12 +8,8 @@ const val PORT: Int = 8080
 fun initServer(): HttpServer {
     val address = InetSocketAddress("localhost", PORT)
     val server = HttpServer.create(address, 0)
-
-    val executors = Executors.newFixedThreadPool(3)
-    server.executor = executors
-
+    server.executor = Executors.newCachedThreadPool()
     server.createContext("/users", UsersHandler())
-
     return server
 }
 
